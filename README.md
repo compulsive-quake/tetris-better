@@ -1,0 +1,59 @@
+# tetris-better
+
+A Puyo Puyo Tetris 2 (Steam) mod that adds a 10th gamepad preset to
+**Options → Controls → Gamepad Controls**:
+
+**X Hard Drop**: the "Normal" layout, but D-Pad Up/Down do nothing.
+
+| Action | Button |
+|---|---|
+| Move left / right | D-Pad ← / → (and left stick) |
+| Quick / Hard Drop | **X** |
+| Fast / Soft Drop | *(none)* |
+| D-Pad ↑ / ↓ | *(none)* |
+| Rotate left / right | A / B |
+| Hold | L / R |
+| Skill 1 / 2 / 3 | Y / L2 / R2 |
+
+The preset appears after "One-Hand" in the selector, with its own name, help text and controller
+diagram. It is saved like any other preset.
+
+## Build
+
+```sh
+./build.sh      # uses the portable Zig in tools/ → build/dinput8.dll
+```
+
+Zig 0.17.1 is unpacked in `tools/` (download from https://ziglang.org/download/).
+
+## Install / uninstall
+
+```sh
+./install.sh             # copies build/dinput8.dll into the game folder
+./install.sh uninstall   # removes it
+```
+
+Set `PPT2_DIR` if the game is not in the default Steam library.
+To install by hand, copy `dinput8.dll` next to `PuyoPuyoTetris2.exe`.
+
+**Before uninstalling, switch to another preset.** Without the mod, the saved "X Hard Drop"
+choice has no bindings, so gamepad controls would not respond until you pick a preset again
+in Options.
+
+## How it works
+
+The game files are not modified. `dinput8.dll` is a proxy that the game loads at startup. It
+forwards DirectInput to the system DLL and patches the game in memory once Steam's DRM has
+decrypted the code. It checks the exact bytes of every patch site first, and if the game version
+differs it patches nothing and logs why.
+
+A log is written to `tetris_better.log` in the game folder.
+
+Supported build: Steam, `patch1_34` (see `image/x64/raw/revision.txt`).
+Reverse-engineering notes are in [NOTES.md](NOTES.md).
+
+## Limitations
+
+- The preset is picked in Options. Local multiplayer guest controllers were not tested.
+- Online, other players only see the preset name if they also run the mod (it is cosmetic only;
+  inputs are handled locally).
