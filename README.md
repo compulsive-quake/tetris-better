@@ -18,6 +18,9 @@ A Puyo Puyo Tetris 2 (Steam) mod that adds a 10th gamepad preset to
 The preset appears after "One-Hand" in the selector, with its own name, help text and controller
 diagram. It is saved like any other preset.
 
+In local multiplayer, each player can also pick it for their own controller on the character-select
+screen's Controls setting. Player 1 starts with the preset chosen in Options.
+
 Button names are Xbox (XInput) names. X is the left face button.
 
 ## Install
@@ -62,6 +65,5 @@ Reverse-engineering notes are in [NOTES.md](NOTES.md).
 
 ## Limitations
 
-- The preset is picked in Options. Local multiplayer guest controllers were not tested.
 - Online, other players only see the preset name if they also run the mod (it is cosmetic only;
   inputs are handled locally).

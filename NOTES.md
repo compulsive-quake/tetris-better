@@ -35,6 +35,8 @@ section), so `.text` is encrypted on disk. The analysis used a memory dump of th
 | 0x1e89a0 | option value (9..17) → animation index (3..11) |
 | 0x1e90f0 / 0x1e8fc0 | save (`value-9` into 4 bits) / load (`9 + saved`) |
 | 0x1e4250 | generic option-row cursor: wraps between row min/max |
+| 0x2e24c0 | character select: per-player control type ±1, wraps 0..8 (`mov al,8` @0x2e24f1, `cmp edx,8` @0x2e24fa); stored in slot byte `+0x2ab` & 0x7F |
+| 0x2e162b | character select: main player's slot starts from the Options preset |
 | 0x1d2e9b0 | static row descriptor `pos_long_panel0` {min 9, max 17, cur 9}, copied into the tab |
 
 Diagram slots (Expert layout, animation `expertA`): `sysf_btn_l_base_drop02/03` ↑/↓,
@@ -48,3 +50,4 @@ Diagram slots (Expert layout, animation `expertA`): `sysf_btn_l_base_drop02/03` 
 The row max goes from 17 to 18, so the selector gets value 18 = preset 9, which still fits the save
 format. Preset 9 is then handled by hooks on GetKeyMask, text lookup, the diagram/anim/name/help
 functions (temporarily presenting value 15 = Expert, then relabelling) and skill glyphs.
+The character-select picker's two wrap constants become 9.

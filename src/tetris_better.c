@@ -116,6 +116,7 @@ enum {
     RVA_PRESET_ROW        = 0x1d2e9b0, // static option-row descriptor {.., min=9, max=17, cur=9}
     RVA_SCENE_CONTROL     = 0x1d2f2e0, // char* "control"
     RVA_SCENE_CONTROL_LST = 0x1d2f2f0, // char* "control_list"
+    RVA_PLAYER_PICKER     = 0x2e24f1, // character select: per-player control type, wraps 0..8
     RVA_GET_UI_OWNER      = 0x180d10, // obj* (obj*): owner that holds the UI layer at +0x50
     RVA_GET_SCENE_NAME    = 0x6c8a50, // const char* (obj*)
     RVA_SET_TEXT          = 0x387bb0, // void (layer, scene, cast, text_key)
@@ -372,6 +373,21 @@ static Hook g_hooks[] = {
     {"SkillGlyphs", RVA_SKILL_GLYPHS, "83f9097d278d42f983f8014863c1488d", 0, (void *)hk_SkillGlyphs, NULL},
 };
 
+// In-place byte patches. Character select's per-player "Controls" picker (used by every player in
+// local multiplayer) wraps at 8; make it wrap at 9 so each player can pick the new preset:
+//   2e24f1: mov al, 8        (below 0 -> 8)    => mov al, 9
+//   2e24fa: cmp edx, 8       (above 8 -> 0)    => cmp edx, 9
+typedef struct {
+    const char *name;
+    uint32_t rva;
+    const char *expect_hex;
+    const char *patch_hex; // same length as expect_hex
+} BytePatch;
+
+static const BytePatch g_patches[] = {
+    {"PlayerPicker", RVA_PLAYER_PICKER, "b008eb0b33c90fb6c283fa08", "b009eb0b33c90fb6c283fa09"},
+};
+
 static int hexval(char c) {
     if (c >= '0' && c <= '9') return c - '0';
     if (c >= 'a' && c <= 'f') return c - 'a' + 10;
@@ -412,9 +428,23 @@ static int install_hook(Hook *h) {
     return 1;
 }
 
+static int install_patch(const BytePatch *bp) {
+    uint8_t *site = RVA(bp->rva);
+    size_t n = strlen(bp->patch_hex) / 2;
+    DWORD old;
+    if (!VirtualProtect(site, n, PAGE_EXECUTE_READWRITE, &old)) return 0;
+    for (size_t i = 0; i < n; i++)
+        site[i] = (uint8_t)((hexval(bp->patch_hex[2 * i]) << 4) | hexval(bp->patch_hex[2 * i + 1]));
+    VirtualProtect(site, n, old, &old);
+    FlushInstructionCache(GetCurrentProcess(), site, n);
+    return 1;
+}
+
 static int all_sites_ready(void) {
     for (size_t i = 0; i < sizeof g_hooks / sizeof g_hooks[0]; i++)
         if (!bytes_match(RVA(g_hooks[i].rva), g_hooks[i].expect_hex)) return 0;
+    for (size_t i = 0; i < sizeof g_patches / sizeof g_patches[0]; i++)
+        if (!bytes_match(RVA(g_patches[i].rva), g_patches[i].expect_hex)) return 0;
     return 1;
 }
 
@@ -427,6 +457,9 @@ static DWORD WINAPI patch_thread(void *arg) {
             for (size_t i = 0; i < sizeof g_hooks / sizeof g_hooks[0]; i++)
                 if (!bytes_match(RVA(g_hooks[i].rva), g_hooks[i].expect_hex))
                     logf("site %s (rva 0x%x) does not match", g_hooks[i].name, g_hooks[i].rva);
+            for (size_t i = 0; i < sizeof g_patches / sizeof g_patches[0]; i++)
+                if (!bytes_match(RVA(g_patches[i].rva), g_patches[i].expect_hex))
+                    logf("site %s (rva 0x%x) does not match", g_patches[i].name, g_patches[i].rva);
             logf("unsupported game version: mod disabled, nothing was patched");
             return 0;
         }
@@ -442,6 +475,12 @@ static DWORD WINAPI patch_thread(void *arg) {
     for (size_t i = 0; i < sizeof g_hooks / sizeof g_hooks[0]; i++) {
         if (!install_hook(&g_hooks[i])) {
             logf("failed to install hook %s", g_hooks[i].name);
+            return 0;
+        }
+    }
+    for (size_t i = 0; i < sizeof g_patches / sizeof g_patches[0]; i++) {
+        if (!install_patch(&g_patches[i])) {
+            logf("failed to apply patch %s", g_patches[i].name);
             return 0;
         }
     }
