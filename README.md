@@ -18,6 +18,8 @@ A Puyo Puyo Tetris 2 (Steam) mod that adds a 10th gamepad preset to
 The preset appears after "One-Hand" in the selector, with its own name, help text and controller
 diagram. It is saved like any other preset.
 
+Button names are Xbox (XInput) names. X is the left face button.
+
 ## Install
 
 1. Download `dinput8.dll` from the latest
@@ -33,12 +35,18 @@ respond until you pick a preset again in Options.
 ## Build from source
 
 ```powershell
+gh repo clone compulsive-quake/tetris-better    # or git clone
+cd tetris-better
 powershell -ExecutionPolicy Bypass -File setup.ps1   # once: downloads Zig 0.17.1 (checksum-verified) into tools\
 powershell -ExecutionPolicy Bypass -File build.ps1   # -> build\dinput8.dll
 ```
 
-From Git Bash, `./build.sh` does the same, and `./install.sh` (or `./install.sh uninstall`) copies
-the DLL into the game folder. Set `PPT2_DIR` if the game is not in the default Steam library.
+Then copy `build\dinput8.dll` into the game folder as in [Install](#install). The game must be
+closed, because Windows locks the DLL while the game runs.
+
+From Git Bash, `./build.sh` builds (after `setup.ps1`), and `./install.sh` copies the DLL into
+the game folder (`./install.sh uninstall` removes it). Set `PPT2_DIR` if the game is not in the
+default Steam library.
 
 ## How it works
 
