@@ -1,7 +1,6 @@
 # Downloads the pinned Zig toolchain (C compiler) into tools/. Run once after cloning:
 #   powershell -ExecutionPolicy Bypass -File setup.ps1
 $ErrorActionPreference = 'Stop'
-$ProgressPreference = 'SilentlyContinue'   # Invoke-WebRequest is much faster without the progress bar
 
 $version = '0.17.1'
 $sha256  = 'B03F477A1943673E02ACA0F570E8030DFFD536CE1F45CBC4D3326EC31159562E'
@@ -19,17 +18,24 @@ if (Test-Path $zig) {
 New-Item -ItemType Directory -Force $tools | Out-Null
 $zip = Join-Path $tools "$name.zip"
 
+# Plain .NET instead of Invoke-WebRequest/Get-FileHash/Expand-Archive: those live in modules that
+# Windows PowerShell 5.1 fails to load when started from PowerShell 7 or Git Bash.
 Write-Host "Downloading $url ..."
-Invoke-WebRequest -Uri $url -OutFile $zip
+[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+(New-Object Net.WebClient).DownloadFile($url, $zip)
 
-$actual = (Get-FileHash -Algorithm SHA256 $zip).Hash
+$sha = [Security.Cryptography.SHA256]::Create()
+$stream = [IO.File]::OpenRead($zip)
+try { $actual = -join ($sha.ComputeHash($stream) | ForEach-Object { $_.ToString('X2') }) }
+finally { $stream.Dispose(); $sha.Dispose() }
 if ($actual -ne $sha256) {
     Remove-Item $zip
     throw "Checksum mismatch for $name.zip (got $actual)"
 }
 
 Write-Host 'Extracting ...'
-Expand-Archive -Path $zip -DestinationPath $tools -Force
+Add-Type -AssemblyName System.IO.Compression.FileSystem
+[IO.Compression.ZipFile]::ExtractToDirectory($zip, $tools)
 Remove-Item $zip
 
 & $zig version
