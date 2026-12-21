@@ -1,7 +1,7 @@
 // tetris-better: custom gamepad control presets for Puyo Puyo Tetris 2 (Steam, patch 1.34).
 //
 // Up to 7 custom presets are read from tetris_better_profiles.ini in the game folder (written by
-// tetris_better_editor.exe) and appear after "One-Hand" in Options > Controls and in the
+// tetris_better_editor.exe) and appear after "One-Hand" in Options > Gamepad Controls and in the
 // per-player Controls setting on character select. The file is re-read whenever it changes.
 // Without a file, a single built-in preset "X Hard Drop" is provided.
 //
@@ -314,7 +314,7 @@ static const char *label_for(const Profile *p, uint32_t bit) {
     return "keyconfig_null";
 }
 
-// Options > Controls: draw the Expert layout, then relabel it from the profile.
+// Options > Gamepad Controls: draw the Expert layout, then relabel it from the profile.
 static void hk_KcDiagram(void *tab) {
     int preset = tab_preset(tab);
     if (preset < PRESET_COUNT_ORIG) { orig_KcDiagram(tab); return; }

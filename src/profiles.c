@@ -225,7 +225,7 @@ int profiles_save_file(const wchar_t *path, const ProfileSet *set) {
     Buf b = {0};
     puts_(&b, "; tetris-better custom controller profiles (edit with tetris_better_editor.exe).\r\n"
               "; Buttons: Up Down Left Right A B X Y LB RB LT RT. Up to two per action, comma separated.\r\n"
-              "; Up to 7 profiles. They appear after One-Hand in Options > Controls.\r\n");
+              "; Up to 7 profiles. They appear after One-Hand in Options > Gamepad Controls.\r\n");
     for (int i = 0; i < set->count; i++) {
         const Profile *p = &set->p[i];
         puts_(&b, "\r\n[profile]\r\nname=");

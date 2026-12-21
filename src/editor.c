@@ -1,6 +1,6 @@
 // tetris_better_editor.exe: edits the custom controller profiles that the tetris-better mod
 // (dinput8.dll) loads into Puyo Puyo Tetris 2. Writes tetris_better_profiles.ini into the game
-// folder; the running game picks up changes the next time Options > Controls is opened.
+// folder; the running game picks up changes the next time Options > Gamepad Controls is opened.
 
 #define WIN32_LEAN_AND_MEAN
 #ifndef UNICODE
@@ -259,7 +259,7 @@ static int save(void) {
     if (GetFileAttributesW(dll) == INVALID_FILE_ATTRIBUTES)
         set_status(L"Saved. Note: the mod (dinput8.dll) is not installed in the game folder.");
     else
-        set_status(L"Saved %d profile(s). In game, open Options > Controls to pick them (no restart needed).", g_set.count);
+        set_status(L"Saved %d profile(s). In game, open Options > Gamepad Controls to pick them (no restart needed).", g_set.count);
     return 1;
 }
 

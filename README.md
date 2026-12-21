@@ -1,7 +1,11 @@
+<p align="center"><img src="docs/icon.png" width="128" alt="tetris-better icon"></p>
+
 # tetris-better
 
 A Puyo Puyo Tetris 2 (Steam) mod that adds **custom gamepad presets** to
-**Options → Controls → Gamepad Controls**, with an editor to create them.
+**Options & Data → Options → Gamepad Controls**, with an editor to create them.
+
+![The X Hard Drop preset in the game's Gamepad Controls screen](docs/controls.png)
 
 - Up to 7 custom presets after "One-Hand", each with its own name, help text and controller diagram
 - Any of the 12 buttons for any action, up to two buttons per action (the game's limit)
@@ -35,9 +39,11 @@ Button names are Xbox (XInput) names. X is the left face button.
    [release](https://github.com/compulsive-quake/tetris-better/releases/latest).
 2. Copy `dinput8.dll` next to `PuyoPuyoTetris2.exe`
    (default: `C:\Program Files (x86)\Steam\steamapps\common\PuyoPuyoTetris2`).
-3. Start the game and pick a preset in Options → Controls → Gamepad Controls.
+3. Start the game and pick a preset in Options & Data → Options → Gamepad Controls.
 
 ## Custom profiles
+
+![tetris-better profile editor](docs/editor.png)
 
 Run `tetris_better_editor.exe` (it can live anywhere). It finds the game through Steam, or use
 **Browse...** to point it at the game folder.
@@ -46,7 +52,7 @@ Run `tetris_better_editor.exe` (it can live anywhere). It finds the game through
 - Pick up to two buttons per action. The status line warns about buttons used for several actions
   (allowed: the game does this itself in One-Hand).
 - **Save** writes `tetris_better_profiles.ini` to the game folder. If the game is running, open
-  Options → Controls again to see the changes.
+  Options → Gamepad Controls again to see the changes.
 
 The list order is the menu order, and the game remembers a preset by its position. Moving or
 deleting profiles therefore changes which profile a saved choice points to. A choice pointing past

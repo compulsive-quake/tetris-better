@@ -28,7 +28,7 @@ section), so `.text` is encrypted on disk. The analysis used a memory dump of th
 | 0x05e960 | skill HUD glyphs per preset (u32[3]; table 0x7ba8b0, alt 0x7ba920); preset ≥ 9 → entry 0 |
 | 0x424180 | UI text lookup `(key, lang)` (lang −1 = current) → entry {+0x10 style*, +0x18 wchar_t*, +0x20 len}; impl 0x422930(db @0x1ed7ad0, key, lang) |
 | 0x387bb0 | set text: `(layer, scene, cast, textKey)` |
-| vtable 0x816b00 | `MydataOption_KeyConfigTab` (Options → Controls, gamepad) |
+| vtable 0x816b00 | `MydataOption_KeyConfigTab` (Options → Gamepad Controls) |
 | 0x1e93a0 | tab: diagram + labels, `if` chain on animation index 3..11 |
 | 0x1e9230 | tab: plays layout animation `normalA…katate` |
 | 0x1eaf00 / 0x1ead90 | tab: name panel / help message |
