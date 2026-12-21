@@ -1,10 +1,13 @@
 #!/usr/bin/env sh
-# Builds build/dinput8.dll with the portable Zig toolchain in tools/.
+# Builds build/dinput8.dll (the mod) and build/tetris_better_editor.exe with the Zig from setup.ps1.
 set -e
 cd "$(dirname "$0")"
 ZIG=$(ls -d tools/zig-*/ 2>/dev/null | head -1)zig.exe
 mkdir -p build
 "$ZIG" cc -target x86_64-windows-gnu -O2 -shared -s -Wall -Wextra \
-    -o build/dinput8.dll src/tetris_better.c src/dinput8.def
+    -o build/dinput8.dll src/tetris_better.c src/profiles.c src/dinput8.def
+"$ZIG" cc -target x86_64-windows-gnu -O2 -s -Wall -Wextra -municode -Wl,--subsystem,windows \
+    -o build/tetris_better_editor.exe src/editor.c src/profiles.c src/editor.rc \
+    -luser32 -lgdi32 -lcomctl32 -lshell32 -lole32 -ladvapi32
 rm -f build/*.lib build/*.pdb
-echo "built build/dinput8.dll"
+echo "built build/dinput8.dll and build/tetris_better_editor.exe"

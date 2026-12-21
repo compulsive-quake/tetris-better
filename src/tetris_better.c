@@ -1,8 +1,9 @@
-// tetris-better: adds a 10th gamepad control preset to Puyo Puyo Tetris 2 (Steam, patch 1.34).
+// tetris-better: custom gamepad control presets for Puyo Puyo Tetris 2 (Steam, patch 1.34).
 //
-// The new preset ("X Hard Drop") is "Normal" without any use of D-Pad Up/Down:
-//   Left/Right (D-Pad + stick) move, X = Quick/Hard Drop, no Fast/Soft Drop,
-//   A/B rotate, L/R hold, skills on Y / L2 / R2.
+// Up to 7 custom presets are read from tetris_better_profiles.ini in the game folder (written by
+// tetris_better_editor.exe) and appear after "One-Hand" in Options > Controls and in the
+// per-player Controls setting on character select. The file is re-read whenever it changes.
+// Without a file, a single built-in preset "X Hard Drop" is provided.
 //
 // Built as a proxy dinput8.dll placed next to PuyoPuyoTetris2.exe. The exe is protected by
 // SteamStub, so its code is only decrypted after our DllMain runs: a worker thread waits for the
@@ -16,13 +17,16 @@
 #include <stdarg.h>
 #include <string.h>
 #include <wchar.h>
+#include "profiles.h"
 
 // ---------------------------------------------------------------------------------------------
 // Logging
 // ---------------------------------------------------------------------------------------------
 
 static CRITICAL_SECTION g_log_cs;
-static wchar_t g_log_path[MAX_PATH];
+static wchar_t g_dir[MAX_PATH];           // folder of this DLL (= game folder), with trailing '\'
+static wchar_t g_log_path[MAX_PATH + 32];
+static wchar_t g_profiles_path[MAX_PATH + 32];
 
 static void logf(const char *fmt, ...) {
     char buf[1024];
@@ -122,44 +126,61 @@ enum {
     RVA_SET_TEXT          = 0x387bb0, // void (layer, scene, cast, text_key)
 };
 
-#define PRESET_COUNT_ORIG 9
-#define NEW_PRESET_INDEX  9                     // stored in save data (4-bit field)
-#define ROW_FIRST_VALUE   9                     // option-row value for preset 0
-#define NEW_ROW_VALUE     (ROW_FIRST_VALUE + NEW_PRESET_INDEX) // 18
-#define LAYOUT_ROW_VALUE  15                    // "Expert" preset: its layout labels every button
+#define PRESET_COUNT_ORIG 9         // custom profile i is preset 9 + i (save data: 4 bits)
+#define ROW_FIRST_VALUE   9         // option-row value for preset 0
+#define LAYOUT_ROW_VALUE  15        // "Expert" preset: its layout labels every button
 
-// Engine button bits. Named after the physical Xbox buttons: the engine's own names are
-// swapped for the top/left face buttons (its "TRG_Y" 0x800 is the Xbox X button, confirmed in play).
-enum {
-    BTN_A = 0x1, BTN_B = 0x2, BTN_RIGHT = 0x10, BTN_LEFT = 0x20, BTN_UP = 0x40, BTN_DOWN = 0x80,
-    BTN_R = 0x100, BTN_L = 0x200, BTN_Y = 0x400, BTN_X = 0x800, BTN_L2 = 0x4000, BTN_R2 = 0x8000,
-};
-// Direction sources for directional buttons: D-Pad (1) | left stick (2)
-#define DIR_PAD_AND_STICK 3
+// ---------------------------------------------------------------------------------------------
+// Profiles (immutable once published; replaced as a whole when the file changes)
+// ---------------------------------------------------------------------------------------------
 
-typedef struct { uint32_t key, dir; } KeyDirection;
-typedef struct { KeyDirection bind[2]; } ActionBind;
+typedef struct {
+    uint8_t raw[0x40];
+} TextEntry;
 
-// Action order used by the game: moveL, moveR, hard, soft, rotL, rotR, hold, skill1..3
-static const ActionBind g_new_preset[10] = {
-    {{{BTN_LEFT, DIR_PAD_AND_STICK}, {0, 0}}},  // move left
-    {{{BTN_RIGHT, DIR_PAD_AND_STICK}, {0, 0}}}, // move right
-    {{{BTN_X, 0}, {0, 0}}},                     // quick / hard drop
-    {{{0, 0}, {0, 0}}},                         // fast / soft drop: unbound
-    {{{BTN_A, 0}, {0, 0}}},                     // rotate left
-    {{{BTN_B, 0}, {0, 0}}},                     // rotate right
-    {{{BTN_R, 0}, {BTN_L, 0}}},                 // hold
-    {{{BTN_Y, 0}, {0, 0}}},                     // skill 1
-    {{{BTN_L2, 0}, {0, 0}}},                    // skill 2
-    {{{BTN_R2, 0}, {0, 0}}},                    // skill 3
-};
-// Skill HUD glyph ids (7 = Xbox Y, 10 = L2, 11 = R2)
-static const uint32_t g_new_preset_glyphs[3] = {7, 10, 11};
+typedef struct {
+    ProfileSet set;
+    uint32_t glyphs[MAX_PROFILES][3];
+    TextEntry *text[MAX_PROFILES][2][64]; // lazily built [profile][name/help][lang + 1]
+} Profiles;
 
-#define KEY_NAME "mydata_keyconfig_text09"
-#define KEY_HELP "mydata_keyconfig_help09"
-static const wchar_t TEXT_NAME[] = L"X Hard Drop";
-static const wchar_t TEXT_HELP[] = L"D-Pad Up/Down are not used.\n* X: Quick/Hard Drop. No Fast/Soft Drop.";
+static Profiles *volatile g_profiles; // never freed: old sets may still be in use by the game
+static CRITICAL_SECTION g_text_cs;
+
+static const Profile *profile_for_preset(const Profiles *ps, int preset) {
+    int i = preset - PRESET_COUNT_ORIG;
+    return (ps && i >= 0 && i < ps->set.count) ? &ps->set.p[i] : NULL;
+}
+
+// Skill HUD glyph id for a button bit
+static uint32_t glyph_for(uint32_t bit, uint32_t fallback) {
+    switch (bit) {
+    case BTN_LEFT: return 0;
+    case BTN_RIGHT: return 1;
+    case BTN_DOWN: return 2;
+    case BTN_UP: return 3;
+    case BTN_B: return 4;
+    case BTN_A: return 5;
+    case BTN_X: return 6;
+    case BTN_Y: return 7;
+    case BTN_LB: return 8;
+    case BTN_RB: return 9;
+    case BTN_LT: return 10;
+    case BTN_RT: return 11;
+    default: return fallback;
+    }
+}
+
+static Profiles *build_profiles(const ProfileSet *set) {
+    Profiles *ps = (Profiles *)HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY, sizeof *ps);
+    if (!ps) return NULL;
+    ps->set = *set;
+    static const uint32_t normal_glyphs[3] = {6, 7, 11};
+    for (int i = 0; i < set->count; i++)
+        for (int s = 0; s < 3; s++)
+            ps->glyphs[i][s] = glyph_for(set->p[i].bind[ACT_SKILL1 + s][0], normal_glyphs[s]);
+    return ps;
+}
 
 // ---------------------------------------------------------------------------------------------
 // Game function types
@@ -189,44 +210,37 @@ static void set_text(void *layer, const char *scene, const char *cast, const cha
     ((SetText_t)RVA(RVA_SET_TEXT))(layer, scene, cast, key);
 }
 
+// Option-row value of the Controls tab -> preset index
+static int tab_preset(void *tab) { return *row_value(tab) - ROW_FIRST_VALUE; }
+
 // ---------------------------------------------------------------------------------------------
 // Hooks
 // ---------------------------------------------------------------------------------------------
 
-// Gameplay: buttons bound to `action` in `preset`. Same evaluation as the original for slot pairs.
+// Gameplay: buttons bound to `action` in `preset`. Same evaluation as the original.
 static uint32_t hk_GetKeyMask(void *self, int preset, int action, uint32_t dirmask) {
-    if (preset != NEW_PRESET_INDEX) return orig_GetKeyMask(self, preset, action, dirmask);
-    if ((unsigned)action > 9) return 0;
+    if (preset < PRESET_COUNT_ORIG) return orig_GetKeyMask(self, preset, action, dirmask);
+    const Profile *p = profile_for_preset(g_profiles, preset);
+    if (!p) return orig_GetKeyMask(self, 0, action, dirmask); // stale choice: behave like Normal
+    if ((unsigned)action >= ACTION_COUNT) return 0;
     uint32_t mask = 0;
-    for (int i = 0; i < 2; i++) {
-        const KeyDirection *kd = &g_new_preset[action].bind[i];
-        if (kd->dir != 0 && (dirmask & kd->dir) == 0) continue;
-        if (kd->dir != 0 && !(kd->dir & 4)) {
-            mask |= kd->key;
-        } else {
-            mask |= (dirmask & 4) ? (kd->key << 16) : kd->key;
-        }
+    for (int i = 0; i < BINDS_PER_ACTION; i++) {
+        uint32_t key = p->bind[action][i], dir = button_dir(key);
+        if (!key) continue;
+        if (dir != 0 && (dirmask & dir) == 0) continue;
+        if (dir != 0 && !(dir & 4)) mask |= key;
+        else mask |= (dirmask & 4) ? (key << 16) : key;
     }
     return mask;
 }
 
-// Text: serve our two new keys, using a real entry of the same language as the template.
-typedef struct {
-    uint8_t raw[0x40];
-} TextEntry;
-
-static CRITICAL_SECTION g_text_cs;
-static TextEntry *g_text_cache[2][64];
-
-// lang is -1 ("current language") for UI text casts, otherwise a language index.
-static void *make_entry(int which, int lang) {
-    int slot = lang + 1;
-    if (slot < 0 || slot >= 64) {
-        logf("text %s: unexpected lang %d", which ? KEY_HELP : KEY_NAME, lang);
-        return NULL;
-    }
+// Text: "mydata_keyconfig_textNN" / "mydata_keyconfig_helpNN" for NN >= 09.
+static void *make_entry(Profiles *ps, int idx, int which, int lang) {
+    int slot = lang + 1; // lang is -1 ("current language") for UI text casts
+    if (slot < 0 || slot >= 64) return NULL;
+    const Profile *p = &ps->set.p[idx];
     EnterCriticalSection(&g_text_cs);
-    TextEntry *e = g_text_cache[which][slot];
+    TextEntry *e = ps->text[idx][which][slot];
     if (!e) {
         void *db = *(void **)RVA(RVA_TEXT_DB);
         const char *tmpl_key = which ? "mydata_keyconfig_help00" : "mydata_keyconfig_text00";
@@ -235,21 +249,18 @@ static void *make_entry(int which, int lang) {
             e = (TextEntry *)HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY, sizeof *e);
             if (e) {
                 memcpy(e->raw, tmpl, 0x28);
-                const wchar_t *text = which ? TEXT_HELP : TEXT_NAME;
+                const wchar_t *text = which ? p->help : p->name;
+                if (!text[0]) text = which ? L"Custom controls." : L"Custom";
                 const wchar_t *tmpl_text = *(const wchar_t **)(tmpl + 0x18);
                 int tmpl_len = *(int *)(tmpl + 0x20);
                 int tmpl_wlen = tmpl_text ? (int)wcslen(tmpl_text) : -1;
-                // The engine stores the length next to the text; keep its convention
-                // (character count, or count + 1 if the template includes the terminator).
                 int len = (int)wcslen(text) + (tmpl_len == tmpl_wlen + 1 ? 1 : 0);
                 *(const wchar_t **)(e->raw + 0x18) = text;
                 *(int *)(e->raw + 0x20) = len;
-                g_text_cache[which][slot] = e;
-                logf("text entry %s lang=%d (template len=%d wcslen=%d)",
-                     which ? KEY_HELP : KEY_NAME, lang, tmpl_len, tmpl_wlen);
+                ps->text[idx][which][slot] = e;
             }
         } else {
-            logf("text %s: no template entry for lang %d", which ? KEY_HELP : KEY_NAME, lang);
+            logf("no template text entry for lang %d", lang);
         }
     }
     LeaveCriticalSection(&g_text_cs);
@@ -260,80 +271,110 @@ static void *hk_TextLookup(const char *key, int lang) {
     void *db = *(void **)RVA(RVA_TEXT_DB);
     if (!db) return NULL;
     if (key && key[0] == 'm' && strncmp(key, "mydata_keyconfig_", 17) == 0) {
-        if (strcmp(key, KEY_NAME) == 0) return make_entry(0, lang);
-        if (strcmp(key, KEY_HELP) == 0) return make_entry(1, lang);
+        const char *rest = key + 17;
+        int which = -1;
+        if (strncmp(rest, "text", 4) == 0) which = 0;
+        else if (strncmp(rest, "help", 4) == 0) which = 1;
+        const char *d = rest + 4;
+        if (which >= 0 && d[0] >= '0' && d[0] <= '9' && d[1] >= '0' && d[1] <= '9' && d[2] == 0) {
+            int preset = (d[0] - '0') * 10 + (d[1] - '0');
+            Profiles *ps = g_profiles;
+            if (profile_for_preset(ps, preset)) return make_entry(ps, preset - PRESET_COUNT_ORIG, which, lang);
+        }
     }
     return ((TextLookupImpl_t)RVA(RVA_TEXT_LOOKUP_IMPL))(db, key, lang);
 }
 
-// Options > Controls: draw the Expert layout, then relabel it for the new preset.
+// Expert layout slots: (button, picture label, list row)
+static const struct { uint32_t bit; const char *pic, *row; } SLOTS[] = {
+    {BTN_UP, "sysf_btn_l_base_drop02", "sysf_list01"},
+    {BTN_LEFT, "sysf_btn_l_base_move02", "sysf_list02"},
+    {BTN_RIGHT, "sysf_btn_l_base_move01", "sysf_list03"},
+    {BTN_DOWN, "sysf_btn_l_base_drop03", "sysf_list04"},
+    {BTN_LB, "sysf_btn_LR_base_hold01", "sysf_list05"},
+    {BTN_LT, "sysf_btn_LR_base_skill02", "sysf_list06"},
+    {BTN_X, "sysf_btn_r_base_turn_01", "sysf_list07"},
+    {BTN_Y, "sysf_btn_r_base_drop01", "sysf_list08"},
+    {BTN_B, "sysf_btn_r_base_turn_02", "sysf_list09"},
+    {BTN_A, "sysf_btn_r_base_drop02", "sysf_list10"},
+    {BTN_RB, "sysf_btn_LR_base_drop01", "sysf_list11"},
+    {BTN_RT, "sysf_btn_LR_base_skill01", NULL},
+};
+
+static const char *const ACTION_TEXT_KEYS[ACTION_COUNT] = {
+    "mydata_keyconfig_moveleft", "mydata_keyconfig_moveright", "keyconfig_harddrop",
+    "keyconfig_softdrop", "keyconfig_turnleft", "keyconfig_turnright", "keyconfig_hold",
+    "keyconfig_skill_1", "keyconfig_skill_2", "keyconfig_skill_3",
+};
+
+static const char *label_for(const Profile *p, uint32_t bit) {
+    for (int a = 0; a < ACTION_COUNT; a++)
+        for (int k = 0; k < BINDS_PER_ACTION; k++)
+            if (p->bind[a][k] == bit) return ACTION_TEXT_KEYS[a];
+    return "keyconfig_null";
+}
+
+// Options > Controls: draw the Expert layout, then relabel it from the profile.
 static void hk_KcDiagram(void *tab) {
-    int *v = row_value(tab);
-    if (*v != NEW_ROW_VALUE) { orig_KcDiagram(tab); return; }
-    *v = LAYOUT_ROW_VALUE;
+    int preset = tab_preset(tab);
+    if (preset < PRESET_COUNT_ORIG) { orig_KcDiagram(tab); return; }
+    const Profile *p = profile_for_preset(g_profiles, preset);
+    int *v = row_value(tab), saved = *v;
+    *v = p ? LAYOUT_ROW_VALUE : ROW_FIRST_VALUE;
     orig_KcDiagram(tab);
-    *v = NEW_ROW_VALUE;
+    *v = saved;
+    if (!p) return;
 
     void *layer = ui_layer(tab);
     const char *ctl = *(const char **)RVA(RVA_SCENE_CONTROL);
     const char *lst = *(const char **)RVA(RVA_SCENE_CONTROL_LST);
-    // Controller picture labels
-    set_text(layer, ctl, "sysf_btn_l_base_drop02", "keyconfig_null");        // D-Pad Up
-    set_text(layer, ctl, "sysf_btn_l_base_drop03", "keyconfig_null");        // D-Pad Down
-    set_text(layer, ctl, "sysf_btn_l_base_move02", "mydata_keyconfig_moveleft");
-    set_text(layer, ctl, "sysf_btn_l_base_move01", "mydata_keyconfig_moveright");
-    set_text(layer, ctl, "sysf_btn_r_base_drop01", "keyconfig_skill_1");     // Y
-    set_text(layer, ctl, "sysf_btn_r_base_turn_01", "keyconfig_harddrop");   // X
-    set_text(layer, ctl, "sysf_btn_r_base_turn_02", "keyconfig_turnright");  // B
-    set_text(layer, ctl, "sysf_btn_r_base_drop02", "keyconfig_turnleft");    // A
-    set_text(layer, ctl, "sysf_btn_LR_base_skill01", "keyconfig_skill_3");   // R2
-    set_text(layer, ctl, "sysf_btn_LR_base_skill02", "keyconfig_skill_2");   // L2
-    set_text(layer, ctl, "sysf_btn_LR_base_drop01", "keyconfig_hold");       // R
-    set_text(layer, ctl, "sysf_btn_LR_base_hold01", "keyconfig_hold");       // L
-    // Button list
-    set_text(layer, lst, "sysf_list01", "keyconfig_null");                   // Up
-    set_text(layer, lst, "sysf_list02", "mydata_keyconfig_moveleft");        // Left
-    set_text(layer, lst, "sysf_list03", "mydata_keyconfig_moveright");       // Right
-    set_text(layer, lst, "sysf_list04", "keyconfig_null");                   // Down
-    set_text(layer, lst, "sysf_list05", "keyconfig_hold");                   // L
-    set_text(layer, lst, "sysf_list06", "keyconfig_skill_2");                // L2
-    set_text(layer, lst, "sysf_list07", "keyconfig_harddrop");               // X
-    set_text(layer, lst, "sysf_list08", "keyconfig_skill_1");                // Y
-    set_text(layer, lst, "sysf_list09", "keyconfig_turnright");              // B
-    set_text(layer, lst, "sysf_list10", "keyconfig_turnleft");               // A
-    set_text(layer, lst, "sysf_list11", "keyconfig_hold");                   // R
+    for (size_t i = 0; i < sizeof SLOTS / sizeof SLOTS[0]; i++) {
+        const char *key = label_for(p, SLOTS[i].bit);
+        set_text(layer, ctl, SLOTS[i].pic, key);
+        if (SLOTS[i].row) set_text(layer, lst, SLOTS[i].row, key);
+    }
 }
 
 static void hk_KcAnim(void *tab) {
-    int *v = row_value(tab);
-    if (*v != NEW_ROW_VALUE) { orig_KcAnim(tab); return; }
+    if (tab_preset(tab) < PRESET_COUNT_ORIG) { orig_KcAnim(tab); return; }
+    int *v = row_value(tab), saved = *v;
     *v = LAYOUT_ROW_VALUE;
     orig_KcAnim(tab);
-    *v = NEW_ROW_VALUE;
+    *v = saved;
+}
+
+static void key_for(char *buf, size_t n, const char *kind, int preset) {
+    snprintf(buf, n, "mydata_keyconfig_%s%02d", kind, preset);
 }
 
 static void hk_KcName(void *tab) {
     orig_KcName(tab);
-    if (*row_value(tab) != NEW_ROW_VALUE) return;
+    int preset = tab_preset(tab);
+    if (preset < PRESET_COUNT_ORIG) return;
+    char key[40];
+    key_for(key, sizeof key, "text", preset);
     void *layer = ui_layer(tab);
     void *holder = **(void ***)((uint8_t *)tab + 0x48);
     const char *scene = ((GetSceneName_t)RVA(RVA_GET_SCENE_NAME))((uint8_t *)holder + 0x30);
-    set_text(layer, scene, "sysf_panel_deco", KEY_NAME);
+    set_text(layer, scene, "sysf_panel_deco", key);
     scene = ((GetSceneName_t)RVA(RVA_GET_SCENE_NAME))((uint8_t *)holder + 0x30);
-    set_text(layer, scene, "sysf_panel_base", KEY_NAME);
+    set_text(layer, scene, "sysf_panel_base", key);
 }
 
 static void hk_KcHelp(void *tab) {
     orig_KcHelp(tab);
-    if (*row_value(tab) != NEW_ROW_VALUE) return;
-    set_text(ui_layer(tab), "message_window", "sysf_mess", KEY_HELP);
+    int preset = tab_preset(tab);
+    if (preset < PRESET_COUNT_ORIG) return;
+    char key[40];
+    key_for(key, sizeof key, "help", preset);
+    set_text(ui_layer(tab), "message_window", "sysf_mess", key);
 }
 
 // Replaces a small leaf function: option-row value -> layout animation index.
 static int hk_KcAnimIndex(void *tab, const int *value) {
     (void)tab;
     int v = *value;
-    if (v == NEW_ROW_VALUE) v = LAYOUT_ROW_VALUE;
+    if (v >= ROW_FIRST_VALUE + PRESET_COUNT_ORIG) v = LAYOUT_ROW_VALUE;
     if (v >= ROW_FIRST_VALUE && v < ROW_FIRST_VALUE + PRESET_COUNT_ORIG) return v - ROW_FIRST_VALUE + 3;
     return 3;
 }
@@ -341,11 +382,11 @@ static int hk_KcAnimIndex(void *tab, const int *value) {
 // Replaces a small leaf function: skill glyphs for the HUD.
 static const uint32_t *hk_SkillGlyphs(int preset, int device) {
     int alt = (unsigned)(device - 7) <= 1;
-    if (preset == NEW_PRESET_INDEX) {
-        if (!alt) return g_new_preset_glyphs;
-        preset = 6;
+    if (preset >= PRESET_COUNT_ORIG) {
+        Profiles *ps = g_profiles;
+        if (!alt && profile_for_preset(ps, preset)) return ps->glyphs[preset - PRESET_COUNT_ORIG];
+        preset = alt ? 6 : 0;
     }
-    if (preset >= PRESET_COUNT_ORIG) return (const uint32_t *)RVA(RVA_GLYPHS_TABLE);
     return (const uint32_t *)RVA(alt ? RVA_GLYPHS_TABLE_ALT : RVA_GLYPHS_TABLE) + (intptr_t)preset * 3;
 }
 
@@ -373,20 +414,13 @@ static Hook g_hooks[] = {
     {"SkillGlyphs", RVA_SKILL_GLYPHS, "83f9097d278d42f983f8014863c1488d", 0, (void *)hk_SkillGlyphs, NULL},
 };
 
-// In-place byte patches. Character select's per-player "Controls" picker (used by every player in
-// local multiplayer) wraps at 8; make it wrap at 9 so each player can pick the new preset:
-//   2e24f1: mov al, 8        (below 0 -> 8)    => mov al, 9
-//   2e24fa: cmp edx, 8       (above 8 -> 0)    => cmp edx, 9
-typedef struct {
-    const char *name;
-    uint32_t rva;
-    const char *expect_hex;
-    const char *patch_hex; // same length as expect_hex
-} BytePatch;
-
-static const BytePatch g_patches[] = {
-    {"PlayerPicker", RVA_PLAYER_PICKER, "b008eb0b33c90fb6c283fa08", "b009eb0b33c90fb6c283fa09"},
-};
+// Character select's per-player "Controls" picker (used by every player in local multiplayer):
+//   2e24f1: b0 08        mov al, 8      (below 0 -> last preset)
+//   2e24fa: 83 fa 08     cmp edx, 8     (above last preset -> 0)
+// The two immediates are set to the last preset index (8 + number of custom profiles).
+#define PICKER_EXPECT "b008eb0b33c90fb6c283fa08"
+#define PICKER_IMM1 1
+#define PICKER_IMM2 11
 
 static int hexval(char c) {
     if (c >= '0' && c <= '9') return c - '0';
@@ -428,23 +462,54 @@ static int install_hook(Hook *h) {
     return 1;
 }
 
-static int install_patch(const BytePatch *bp) {
-    uint8_t *site = RVA(bp->rva);
-    size_t n = strlen(bp->patch_hex) / 2;
-    DWORD old;
-    if (!VirtualProtect(site, n, PAGE_EXECUTE_READWRITE, &old)) return 0;
-    for (size_t i = 0; i < n; i++)
-        site[i] = (uint8_t)((hexval(bp->patch_hex[2 * i]) << 4) | hexval(bp->patch_hex[2 * i + 1]));
-    VirtualProtect(site, n, old, &old);
-    FlushInstructionCache(GetCurrentProcess(), site, n);
-    return 1;
-}
-
 static int all_sites_ready(void) {
     for (size_t i = 0; i < sizeof g_hooks / sizeof g_hooks[0]; i++)
         if (!bytes_match(RVA(g_hooks[i].rva), g_hooks[i].expect_hex)) return 0;
-    for (size_t i = 0; i < sizeof g_patches / sizeof g_patches[0]; i++)
-        if (!bytes_match(RVA(g_patches[i].rva), g_patches[i].expect_hex)) return 0;
+    return bytes_match(RVA(RVA_PLAYER_PICKER), PICKER_EXPECT);
+}
+
+// Makes the Options selector and the character-select picker cover `count` custom presets.
+static void apply_preset_count(int count) {
+    int last = PRESET_COUNT_ORIG - 1 + count;
+    ((int32_t *)RVA(RVA_PRESET_ROW + 0x10))[1] = ROW_FIRST_VALUE + last; // row max
+    uint8_t *site = RVA(RVA_PLAYER_PICKER);
+    DWORD old;
+    if (VirtualProtect(site, 12, PAGE_EXECUTE_READWRITE, &old)) {
+        site[PICKER_IMM1] = (uint8_t)last;
+        site[PICKER_IMM2] = (uint8_t)last;
+        VirtualProtect(site, 12, old, &old);
+        FlushInstructionCache(GetCurrentProcess(), site, 12);
+    }
+}
+
+// Reads the profiles file (or the built-in default) and publishes it.
+static void load_profiles(void) {
+    ProfileSet set;
+    int r = profiles_load_file(g_profiles_path, &set);
+    if (r == 0) {
+        memset(&set, 0, sizeof set);
+        set.count = 1;
+        profile_init_x_hard_drop(&set.p[0]);
+        logf("no %ls: using built-in \"X Hard Drop\"", PROFILES_FILE_NAME);
+    } else if (r < 0) {
+        logf("could not read %ls; keeping current profiles", PROFILES_FILE_NAME);
+        return;
+    } else {
+        logf("loaded %d custom profile(s)", set.count);
+    }
+    Profiles *ps = build_profiles(&set);
+    if (!ps) return;
+    g_profiles = ps;
+    apply_preset_count(set.count);
+}
+
+static int file_stamp(FILETIME *ft) {
+    WIN32_FILE_ATTRIBUTE_DATA d;
+    if (!GetFileAttributesExW(g_profiles_path, GetFileExInfoStandard, &d)) {
+        memset(ft, 0, sizeof *ft);
+        return 0;
+    }
+    *ft = d.ftLastWriteTime;
     return 1;
 }
 
@@ -457,9 +522,8 @@ static DWORD WINAPI patch_thread(void *arg) {
             for (size_t i = 0; i < sizeof g_hooks / sizeof g_hooks[0]; i++)
                 if (!bytes_match(RVA(g_hooks[i].rva), g_hooks[i].expect_hex))
                     logf("site %s (rva 0x%x) does not match", g_hooks[i].name, g_hooks[i].rva);
-            for (size_t i = 0; i < sizeof g_patches / sizeof g_patches[0]; i++)
-                if (!bytes_match(RVA(g_patches[i].rva), g_patches[i].expect_hex))
-                    logf("site %s (rva 0x%x) does not match", g_patches[i].name, g_patches[i].rva);
+            if (!bytes_match(RVA(RVA_PLAYER_PICKER), PICKER_EXPECT))
+                logf("site PlayerPicker (rva 0x%x) does not match", RVA_PLAYER_PICKER);
             logf("unsupported game version: mod disabled, nothing was patched");
             return 0;
         }
@@ -472,21 +536,29 @@ static DWORD WINAPI patch_thread(void *arg) {
         return 0;
     }
 
+    FILETIME stamp;
+    file_stamp(&stamp);
+    load_profiles();
+
     for (size_t i = 0; i < sizeof g_hooks / sizeof g_hooks[0]; i++) {
         if (!install_hook(&g_hooks[i])) {
             logf("failed to install hook %s", g_hooks[i].name);
             return 0;
         }
     }
-    for (size_t i = 0; i < sizeof g_patches / sizeof g_patches[0]; i++) {
-        if (!install_patch(&g_patches[i])) {
-            logf("failed to apply patch %s", g_patches[i].name);
-            return 0;
+    logf("installed (%u ms after load)", (unsigned)(GetTickCount() - start));
+
+    // Pick up edits from the profile editor while the game runs.
+    for (;;) {
+        Sleep(1000);
+        FILETIME now;
+        file_stamp(&now);
+        if (CompareFileTime(&now, &stamp) != 0) {
+            stamp = now;
+            Sleep(100); // let the writer finish
+            load_profiles();
         }
     }
-    row[1] = NEW_ROW_VALUE; // let the Controls selector reach the new preset
-    logf("installed (%u ms after load)", (unsigned)(GetTickCount() - start));
-    return 0;
 }
 
 BOOL WINAPI DllMain(HINSTANCE inst, DWORD reason, LPVOID reserved) {
@@ -496,10 +568,14 @@ BOOL WINAPI DllMain(HINSTANCE inst, DWORD reason, LPVOID reserved) {
         InitializeCriticalSection(&g_log_cs);
         InitializeCriticalSection(&g_text_cs);
         g_base = (uint8_t *)GetModuleHandleW(NULL);
-        DWORD n = GetModuleFileNameW(inst, g_log_path, MAX_PATH);
-        wchar_t *slash = n ? wcsrchr(g_log_path, L'\\') : NULL;
-        if (slash) wcscpy(slash + 1, L"tetris_better.log");
-        else wcscpy(g_log_path, L"tetris_better.log");
+        DWORD n = GetModuleFileNameW(inst, g_dir, MAX_PATH);
+        wchar_t *slash = (n && n < MAX_PATH) ? wcsrchr(g_dir, L'\\') : NULL;
+        if (slash) slash[1] = 0;
+        else g_dir[0] = 0;
+        wcscpy(g_log_path, g_dir);
+        wcscat(g_log_path, L"tetris_better.log");
+        wcscpy(g_profiles_path, g_dir);
+        wcscat(g_profiles_path, PROFILES_FILE_NAME);
         DeleteFileW(g_log_path);
         logf("tetris-better loaded, exe base %p", (void *)g_base);
         HANDLE t = CreateThread(NULL, 0, patch_thread, NULL, 0, NULL);

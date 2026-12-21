@@ -1,9 +1,15 @@
 # tetris-better
 
-A Puyo Puyo Tetris 2 (Steam) mod that adds a 10th gamepad preset to
-**Options → Controls → Gamepad Controls**:
+A Puyo Puyo Tetris 2 (Steam) mod that adds **custom gamepad presets** to
+**Options → Controls → Gamepad Controls**, with an editor to create them.
 
-**X Hard Drop**: the "Normal" layout, but D-Pad Up/Down do nothing.
+- Up to 7 custom presets after "One-Hand", each with its own name, help text and controller diagram
+- Any of the 12 buttons for any action, up to two buttons per action (the game's limit)
+- Edits apply while the game runs: open Controls again to see them
+- Each player can pick a custom preset on character select in local multiplayer
+
+Out of the box (no profiles file) there is one preset, **X Hard Drop**: the "Normal" layout,
+but D-Pad Up/Down do nothing.
 
 | Action | Button |
 |---|---|
@@ -25,15 +31,51 @@ Button names are Xbox (XInput) names. X is the left face button.
 
 ## Install
 
-1. Download `dinput8.dll` from the latest
+1. Download `dinput8.dll` and `tetris_better_editor.exe` from the latest
    [release](https://github.com/compulsive-quake/tetris-better/releases/latest).
-2. Copy it next to `PuyoPuyoTetris2.exe`
+2. Copy `dinput8.dll` next to `PuyoPuyoTetris2.exe`
    (default: `C:\Program Files (x86)\Steam\steamapps\common\PuyoPuyoTetris2`).
-3. Start the game and pick **X Hard Drop** in Options → Controls → Gamepad Controls.
+3. Start the game and pick a preset in Options → Controls → Gamepad Controls.
 
-To uninstall, delete `dinput8.dll` from the game folder. **Switch to another preset first:**
-without the mod, the saved "X Hard Drop" choice has no bindings, so gamepad controls would not
-respond until you pick a preset again in Options.
+## Custom profiles
+
+Run `tetris_better_editor.exe` (it can live anywhere). It finds the game through Steam, or use
+**Browse...** to point it at the game folder.
+
+- **New** starts from the Normal layout; **Duplicate** copies the selected profile.
+- Pick up to two buttons per action. The status line warns about buttons used for several actions
+  (allowed: the game does this itself in One-Hand).
+- **Save** writes `tetris_better_profiles.ini` to the game folder. If the game is running, open
+  Options → Controls again to see the changes.
+
+The list order is the menu order, and the game remembers a preset by its position. Moving or
+deleting profiles therefore changes which profile a saved choice points to. A choice pointing past
+the last profile falls back to Normal.
+
+The file is plain UTF-8 text and can also be edited by hand:
+
+```ini
+[profile]
+name=X Hard Drop
+help=D-Pad Up/Down are not used.\n* X: Quick/Hard Drop. No Fast/Soft Drop.
+move_left=Left
+move_right=Right
+hard_drop=X
+soft_drop=
+rotate_left=A
+rotate_right=B
+hold=RB,LB
+skill1=Y
+skill2=LT
+skill3=RT
+```
+
+Buttons: `Up Down Left Right A B X Y LB RB LT RT` (Xbox names). D-Pad buttons also respond to the
+left stick, as in the built-in presets.
+
+To uninstall, delete `dinput8.dll` (and `tetris_better_profiles.ini`) from the game folder.
+**Switch to a built-in preset first:** without the mod, a saved custom choice has no bindings, so
+gamepad controls would not respond until you pick a preset again in Options.
 
 ## Build from source
 
@@ -41,7 +83,7 @@ respond until you pick a preset again in Options.
 gh repo clone compulsive-quake/tetris-better    # or git clone
 cd tetris-better
 powershell -ExecutionPolicy Bypass -File setup.ps1   # once: downloads Zig 0.17.1 (checksum-verified) into tools\
-powershell -ExecutionPolicy Bypass -File build.ps1   # -> build\dinput8.dll
+powershell -ExecutionPolicy Bypass -File build.ps1   # -> build\dinput8.dll, build\tetris_better_editor.exe
 ```
 
 Then copy `build\dinput8.dll` into the game folder as in [Install](#install). The game must be
@@ -65,5 +107,7 @@ Reverse-engineering notes are in [NOTES.md](NOTES.md).
 
 ## Limitations
 
-- Online, other players only see the preset name if they also run the mod (it is cosmetic only;
-  inputs are handled locally).
+- Online, other players only see a custom preset's name if they also run the mod (it is cosmetic
+  only; inputs are handled locally).
+- The controller diagram for custom presets uses the Expert layout. The RT label has no row in
+  the button list.

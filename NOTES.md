@@ -45,6 +45,16 @@ Diagram slots (Expert layout, animation `expertA`): `sysf_btn_l_base_drop02/03` 
 `LR_base_hold01` L. List rows (`control_list`): 01 ↑, 02 ←, 03 →, 04 ↓, 05 L, 06 L2, 07 Xbox X, 08 Xbox Y,
 09 B, 10 A, 11 R.
 
+## Custom profiles
+
+Profile *i* (0-based) is preset 9 + *i*, so at most 7 fit the 4-bit save field. The mod reads
+`tetris_better_profiles.ini` at startup and re-reads it when its timestamp changes (polled every
+second). A new set is built and published by swapping a pointer; old sets are never freed, so the
+game never sees a half-updated profile. On every load, the Options row max (`0x1d2e9c4`) and the
+two picker immediates (`0x2e24f2`, `0x2e24fc`) are set to the last preset index. Diagram labels are
+derived from each profile's bindings on the Expert layout. Skill glyph ids: ← 0, → 1, ↓ 2, ↑ 3
+(guessed), B 4, A 5, X 6, Y 7, LB 8 (guessed), RB 9, LT 10, RT 11.
+
 ## Patch
 
 The row max goes from 17 to 18, so the selector gets value 18 = preset 9, which still fits the save
