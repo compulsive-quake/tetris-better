@@ -85,6 +85,11 @@ gamepad controls would not respond until you pick a preset again in Options.
 
 ## Build from source
 
+Requirements: 64-bit Windows 10/11, [Git](https://git-scm.com/) (or the GitHub CLI), and internet
+access for the one-time setup. No Visual Studio, Python or other tools are needed: `setup.ps1`
+fetches a self-contained Zig C compiler into `tools\`. To run the result you need the Steam
+version of Puyo Puyo Tetris 2 (the mod targets its current patch, 1.34).
+
 ```powershell
 gh repo clone compulsive-quake/tetris-better    # or git clone
 cd tetris-better
