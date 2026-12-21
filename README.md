@@ -43,6 +43,25 @@ Button names are Xbox (XInput) names. X is the left face button.
    (default: `C:\Program Files (x86)\Steam\steamapps\common\PuyoPuyoTetris2`).
 3. Start the game and pick a preset in Options & Data → Options → Gamepad Controls.
 
+The editor is not code-signed, so Windows SmartScreen may say "Windows protected your PC" the
+first time you run it. Choose **More info → Run anyway**, or build it yourself (below).
+
+### Verify the download
+
+Releases are built by [GitHub Actions](.github/workflows/build.yml) from the tagged source, not
+on anyone's PC. Each release lists:
+
+- **Build attestations.** They prove a file came from this repo's build. With the
+  [GitHub CLI](https://cli.github.com/):
+  `gh attestation verify dinput8.dll --repo compulsive-quake/tetris-better`
+- **VirusTotal scans** of both files.
+- **SHA-256 checksums.** Check yours with `Get-FileHash dinput8.dll` in PowerShell.
+
+A few antivirus engines may flag `dinput8.dll` with a generic or heuristic name. That is common
+for game mods: it is a DLL that the game loads in place of a Windows one and that changes the
+game's code in memory, which is what some malware does too. The full source is in `src/`, and
+the build is reproducible: building from source gives byte-identical files to the release.
+
 ## Custom profiles
 
 ![tetris-better profile editor](docs/editor.png)
