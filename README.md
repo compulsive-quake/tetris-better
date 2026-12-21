@@ -12,6 +12,8 @@ A Puyo Puyo Tetris 2 (Steam) mod that adds **custom gamepad presets** to
 - Edits apply while the game runs: open Controls again to see them
 - Each player can pick a custom preset on character select in local multiplayer
 
+> Worried about bans? See [Will I get banned?](#will-i-get-banned).
+
 Out of the box (no profiles file) there is one preset, **X Hard Drop**: the "Normal" layout,
 but D-Pad Up/Down do nothing.
 
@@ -115,6 +117,41 @@ A log is written to `tetris_better.log` in the game folder.
 
 Supported build: Steam, `patch1_34` (see `image/x64/raw/revision.txt`).
 Reverse-engineering notes are in [NOTES.md](NOTES.md).
+
+## Will I get banned?
+
+**Short answer: very unlikely, but nobody can guarantee it. Using this mod is your choice and your
+risk.**
+
+What was checked while building the mod:
+
+- **No anti-cheat.** The game folder contains only the game, Steam's standard `steam_api64.dll`
+  and a crash reporter. There is no Easy Anti-Cheat, BattlEye or similar, and the exe loads no
+  anti-cheat module. Its only protection is Steam's DRM wrapper (SteamStub), which prevents
+  piracy and does not look for mods.
+- **No VAC.** A visible ban on a Steam profile comes from Valve Anti-Cheat (VAC), and only in
+  games that use VAC. Puyo Puyo Tetris 2 does not, as far as can be seen, and none of its files
+  refer to it. A VAC mark on your Steam profile is not a realistic outcome.
+- **What the mod changes.** Only which button does which action, on your own PC. The game still
+  just sees "hard drop pressed". The mod does not touch piece randomness, speed, timing or scores,
+  sends nothing extra online, and automates nothing. Functionally it is the same as remapping
+  buttons with Steam Input or controller software.
+- **The one visible trace online.** Your controls preset is a number. With a custom preset
+  selected, that number is past One-Hand, beyond the presets the normal game has. Players without
+  the mod would see a blank preset name if the game shows them yours. It is harmless, but it
+  is the only sign that you use the mod.
+- **Other games.** Tetris 99, Tetris Effect and other Tetris games are separate games. This mod
+  cannot affect them.
+
+**Online play should be safe, but it is your decision.** SEGA runs the online servers and could in
+principle check things that cannot be seen from the game files. If you want zero risk in online
+or ranked play, switch to a built-in preset and remove `dinput8.dll` before playing online, or
+use the mod only offline.
+
+**Disclaimer.** This mod is unofficial and not affiliated with or endorsed by SEGA, Valve or The
+Tetris Company. It is provided as is, without warranty of any kind. Use it at your own
+discretion. The author is not responsible for any account suspension, ban or other consequence of
+using it.
 
 ## Limitations
 
