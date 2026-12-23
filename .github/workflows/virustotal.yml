@@ -1,0 +1,55 @@
+# Scans the DLL of an existing release with VirusTotal and adds the link to its notes.
+# For releases made while the VT_API_KEY secret was missing: gh workflow run virustotal -f tag=v2.0.0
+name: virustotal
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag, for example v2.0.0
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write      # edit the release notes
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TAG: ${{ inputs.tag }}
+    steps:
+      - name: Scan
+        env:
+          VT_API_KEY: ${{ secrets.VT_API_KEY }}
+        run: |
+          if [ -z "$VT_API_KEY" ]; then echo "::error::The VT_API_KEY secret is not set"; exit 1; fi
+          gh release download "$TAG" -p xinput1_3.dll
+          id=$(curl -sSf -H "x-apikey: $VT_API_KEY" -F "file=@xinput1_3.dll" https://www.virustotal.com/api/v3/files | jq -er .data.id)
+          for _ in $(seq 20); do
+            sleep 20 # the free API allows 4 requests a minute
+            curl -sSf -H "x-apikey: $VT_API_KEY" "https://www.virustotal.com/api/v3/analyses/$id" > scan.json
+            if [ "$(jq -r .data.attributes.status scan.json)" = completed ]; then
+              jq -c .data.attributes.stats scan.json
+              jq -r '.data.attributes.results[] | select(.category == "malicious" or .category == "suspicious") | .engine_name + ": " + (.result // "")' scan.json
+              exit 0
+            fi
+          done
+          echo "::error::The scan did not finish in time"; exit 1
+
+      - name: Add the link to the release notes
+        run: |
+          sum=$(sha256sum xinput1_3.dll | cut -d' ' -f1)
+          gh release view "$TAG" --json body --jq .body | tr -d '\r' > notes.md
+          if grep -q "virustotal.com/gui/file/$sum" notes.md; then echo "The link is already there"; exit 0; fi
+          awk -v sum="$sum" '
+            /^SHA-256:$/ && !done {
+              print "VirusTotal scan (a few generic detections are common for game mods):\n"
+              print "- `xinput1_3.dll`: https://www.virustotal.com/gui/file/" sum "\n"; done = 1 }
+            { print }
+            END { if (!done) print "\nVirusTotal scan: https://www.virustotal.com/gui/file/" sum }' notes.md > new.md
+          gh release edit "$TAG" --notes-file new.md

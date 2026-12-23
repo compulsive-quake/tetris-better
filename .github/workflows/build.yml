@@ -58,7 +58,7 @@ jobs:
           VT_API_KEY: ${{ secrets.VT_API_KEY }}
         run: |
           : > build/virustotal.md
-          if [ -z "$VT_API_KEY" ]; then echo "VT_API_KEY not set: skipping"; exit 0; fi
+          if [ -z "$VT_API_KEY" ]; then echo "::warning::VT_API_KEY is not set: no VirusTotal scan"; exit 0; fi
           curl -sSf -o /dev/null -H "x-apikey: $VT_API_KEY" -F "file=@build/xinput1_3.dll" https://www.virustotal.com/api/v3/files
           sum=$(sha256sum build/xinput1_3.dll | cut -d' ' -f1)
           echo "- \`xinput1_3.dll\`: https://www.virustotal.com/gui/file/$sum" >> build/virustotal.md
@@ -84,7 +84,7 @@ jobs:
             echo '```'
             echo
             if [ -s build/virustotal.md ]; then
-              echo "VirusTotal scan (a few heuristic detections are possible, see the README):"
+              echo "VirusTotal scan (a few generic detections are common for game mods):"
               echo
               cat build/virustotal.md
               echo
