@@ -1,0 +1,5 @@
+# Check out text files with LF everywhere so builds are byte-for-byte reproducible
+# (resource files such as editor.manifest are embedded verbatim in the editor exe).
+* text=auto eol=lf
+*.png binary
+*.ico binary

@@ -1,0 +1,5 @@
+build/
+tools/
+*.log
+__pycache__/
+tests/out/
